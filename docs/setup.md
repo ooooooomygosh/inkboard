@@ -44,7 +44,7 @@ for k in ADMIN_TOKEN DEVICE_TOKEN INGEST_TOKEN; do openssl rand -hex 24 | npx wr
 npm run deploy
 ```
 
-输出里的 `https://inkboard.<你的子域>.workers.dev` 就是你的服务地址。Cron 每 5 分钟跑一次，拉天气、行情、日历、GitHub，并在固定时间生成简报和论文雷达。
+输出里的 `https://inkboard.<你的子域>.workers.dev` 就是你的服务地址。Cron 每 5 分钟跑一次，拉天气、行情、日历、GitHub，并在固定时间生成简报和论文雷达。用 Workers 免费版的话，这个定时任务最好放到自己的机器上跑，见[第 7 节](#7-在自己的服务器上跑定时任务)。
 
 ### 本地开发
 
@@ -137,6 +137,46 @@ Codex 需要信任钩子：在终端运行一次 `codex`，输入 `/hooks`，信
 ## 6. 远程服务器上的 Agent
 
 在服务器上也跑 Claude Code 的话，把 `mac/inkboard_hook.py` 拷过去，在 `~/.inkboard/config.env` 写上 `WORKER_URL`、`INGEST_TOKEN` 和 `HOST_LABEL`，再在服务器的 `~/.claude/settings.json` 里加上和 Mac 一样的钩子（见 `install.sh` 里的 `merge` 部分）。钩子只需要 Python 3.6+，不需要额外依赖。
+
+## 7. 在自己的服务器上跑定时任务
+
+Worker 的定时任务每 5 分钟拉一遍数据源、按时跑 AI 任务，每天清一次旧的 Agent 事件。Workers 免费版每次 cron 只给 10 ms CPU，这个任务中位数要二十多毫秒，慢的时候两三百毫秒，超时就会被掐掉，看板上的数据随之停在旧的时间。阅读器轮询、手机页和编辑器的请求都很轻，免费版够用。
+
+所以可以只把定时任务搬到一台装了 Docker 的机器上。`server/node/` 是一个小的 Node 程序：它直接调用 Worker 自己的 `scheduled()`，通过 D1 的 HTTP API 读写同一个数据库，代码只有一份。每次运行都从整 5 分钟开始，`scheduledTime` 和 Cloudflare 的 cron 一样，所以每天一次的清理照常进行；上一次还没跑完就跳过这一次，不会叠在一起。
+
+1. 在 Cloudflare 面板建一个 API 令牌，权限选 Account → D1 → Edit。
+2. 填配置。大模型 key、日历链接、GitHub 令牌都在 D1 的 `secrets` 里，这里只要能连上数据库：
+
+   ```bash
+   cd server/node
+   cp .env.example .env    # CF_ACCOUNT_ID、CF_API_TOKEN、D1_DATABASE_ID（wrangler.toml 里那个）
+   ```
+
+3. 先只读跑一次，确认连得上、看看要多久。只读模式下要写的语句只打印、不执行：
+
+   ```bash
+   cd server && npm run build:cron
+   set -a && . node/.env && set +a
+   node node/dist/inkboard-cron.mjs --once --read-only
+   ```
+
+4. 启动。第一次运行在下一个整 5 分钟，之后每次一行日志，写着耗时和 D1 查询数：
+
+   ```bash
+   cd server/node
+   docker compose up -d --build
+   docker compose logs -f
+   ```
+
+   容器的健康状态看 `docker inspect -f '{{.State.Health.Status}}' inkboard-cron`，上一次运行的详情在容器里的 `/tmp/inkboard-cron-health.json`。
+
+5. 关掉 Worker 的 cron：把 `wrangler.toml` 里的 `crons` 改成 `crons = []` 再 `npm run deploy`，或者在 Cloudflare 面板 Worker → 设置 → 触发事件里删掉。之后可以把这一行整个删掉，没有 `crons` 时部署不会动现有的触发器。
+
+每次运行大约 30 次 D1 查询，每条查询是一次 HTTPS 请求，整次运行通常 5 秒上下，有 AI 任务时更久。Cloudflare API 的限额是每 5 分钟 1200 次请求，余量很大。
+
+和 Worker 里跑的差别：`batch()` 作为一个请求发出，任何一条失败整批都失败；Workers 绑定的文档写明 batch 是事务，HTTP API 的文档没有写回滚。数字、布尔值的绑定方式和绑定一致（数字按 REAL 绑定，布尔转成 1/0）。
+
+想换回 Worker 的 cron：`crons = ["*/5 * * * *"]` 重新部署，再 `docker compose down`。
 
 ## 常用命令
 
