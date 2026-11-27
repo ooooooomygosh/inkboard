@@ -2,6 +2,7 @@
 server/.dev.vars
 server/.prod.vars
 server/wrangler.toml
+server/node/.env
 server/.backups/
 android/keys/
 android/debloat.txt
@@ -14,6 +15,7 @@ server/node_modules/
 .wrangler/
 server/.wrangler/
 server/public/assets/
+server/node/dist/
 android/build/
 **/__pycache__/
 *.pyc
