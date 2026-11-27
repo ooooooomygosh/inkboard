@@ -20,7 +20,7 @@ jobs:
       - run: npm run typecheck
       - run: npm run build:web
       - run: npm run build:cron
-      - run: npm run test:cron
+      - run: npm test
       - run: npx esbuild demo/seed.ts --bundle --platform=node --format=esm --log-level=warning --outfile=/tmp/seed.mjs && node /tmp/seed.mjs > /dev/null
   scripts:
     runs-on: ubuntu-latest

@@ -9,6 +9,7 @@ import { CalEvent, googleConnected, googleEvents, syncGoogleTasks } from './sour
 import { parseIcs } from './sources/ics';
 import { marketsSource } from './sources/markets';
 import { weatherSource } from './sources/weather';
+import { cacheDue } from './ttl';
 import { Env, getSecrets, kvGet, kvSet, nowIso, sha1 } from './util';
 import { getPlan, localNow } from './ai';
 import { actionItems, doingItems } from './actions';
@@ -60,8 +61,7 @@ async function readCache(env: Env, key: string): Promise<CacheEntry> {
 
 async function refreshOne(env: Env, key: string, ttlSec: number, force: boolean, fn: () => Promise<any>) {
   const cur = await readCache(env, key);
-  const last = Date.parse(cur.errorAt && (!cur.fetchedAt || cur.errorAt > cur.fetchedAt) ? cur.errorAt : cur.fetchedAt || '1970-01-01');
-  if (!force && Date.now() - last < ttlSec * 1000) return;
+  if (!force && !cacheDue(cur, ttlSec)) return;
   try {
     const value = await fn();
     await kvSet(env, 'cache:' + key, { value, fetchedAt: nowIso() } as CacheEntry);
