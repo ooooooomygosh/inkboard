@@ -1,0 +1,27 @@
+# The scheduled job on your own server (docs/setup.md). Fill .env next to this file (see .env.example), then:
+#   docker compose up -d --build
+#   docker compose logs -f
+services:
+  inkboard-cron:
+    build:
+      context: ..
+      dockerfile: node/Dockerfile
+    image: inkboard-cron:latest
+    container_name: inkboard-cron
+    env_file: .env
+    restart: unless-stopped
+    init: true
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 256m
+    cpus: 0.5
+    stop_grace_period: 1m
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
